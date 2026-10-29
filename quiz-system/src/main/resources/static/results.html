@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final Results</title>
+<link rel="stylesheet" href="assets/common.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="index.html">🎯 Real-Time Quiz</a>
+  <nav><a href="host.html">Host Another</a><a href="create-quiz.html">Create Quiz</a><a href="history.html">My Results</a></nav>
+</div>
+
+<div class="page">
+  <div class="card">
+    <h1>🏁 <span id="statusHeading">Quiz Finished!</span></h1>
+    <p class="subtitle">Room <b id="roomCodeLabel"></b><span id="quizTitleLabel"></span></p>
+    <ol class="leaderboard-list" id="finalBoard"><li class="muted">Loading final standings...</li></ol>
+    <p class="muted" id="errorMsg" style="display:none;"></p>
+  </div>
+
+  <div class="card">
+    <a class="btn" href="index.html">Back to Home</a>
+    <a class="btn secondary" href="history.html">View My Full History</a>
+  </div>
+</div>
+
+<script src="assets/common.js"></script>
+<script>
+const session = QuizApp.getSession();
+// Prefer an explicit ?code= (e.g. a link from history.html) over whatever's
+// left in sessionStorage from a previous room, so this page also works when
+// revisited long after the live session ended.
+const params = new URLSearchParams(window.location.search);
+const roomCode = (params.get('code') || session.roomCode || '').toUpperCase();
+
+document.getElementById('roomCodeLabel').textContent = roomCode || '—';
+
+if (!roomCode) {
+  showError('No room code given. Go back and pick a room from your history.');
+} else {
+  loadSummary();
+}
+
+// The final leaderboard is fetched over REST rather than only waiting on a
+// live WebSocket broadcast — by the time this page loads, the QUIZ_FINISHED
+// event may have already fired and been consumed on a previous page (or,
+// via history.html, this page can be opened long after the room finished).
+async function loadSummary() {
+  try {
+    const summary = await QuizApp.api(`/api/rooms/${roomCode}/summary`);
+    document.getElementById('quizTitleLabel').textContent = ` — ${summary.quizTitle}`;
+    renderBoard(summary.leaderboard);
+
+    if (summary.status !== 'FINISHED') {
+      document.getElementById('statusHeading').textContent = 'Quiz In Progress';
+      // Room hasn't finished yet (e.g. page opened early) — stay live for updates.
+      QuizApp.connectRoom(roomCode, null, {
+        onRoomState: evt => {
+          if (evt.event === 'QUIZ_FINISHED') {
+            document.getElementById('statusHeading').textContent = 'Quiz Finished!';
+            loadSummary();
+          }
+        },
+        onLeaderboard: renderBoard
+      });
+    }
+  } catch (e) {
+    showError('Could not load results: ' + e.message);
+  }
+}
+
+function renderBoard(board) {
+  const el = document.getElementById('finalBoard');
+  if (!board || !board.length) { el.innerHTML = '<li class="empty-state">No players answered any questions.</li>'; return; }
+  el.innerHTML = board.map((e, i) => `
+    <li>
+      <span>${i === 0 ? '👑 ' : ''}#${e.rank} ${e.nickname} <span class="muted">#${e.playerId}</span></span>
+      <span class="score">${e.score} pts</span>
+    </li>`).join('');
+}
+
+function showError(msg) {
+  document.getElementById('finalBoard').innerHTML = '';
+  const el = document.getElementById('errorMsg');
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+</script>
+</body>
+</html>

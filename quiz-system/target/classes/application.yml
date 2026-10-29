@@ -1,0 +1,60 @@
+spring:
+  application:
+    name: realtime-quiz-system
+
+  # --- Default: H2 file-based DB (zero setup, but actually persists to disk
+  # under ./data/quizdb.mv.db so users, rooms, and quiz results survive
+  # restarts — unlike jdbc:h2:mem: which is wiped every time). ---
+  datasource:
+    url: jdbc:h2:file:./data/quizdb;CASE_INSENSITIVE_IDENTIFIERS=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+  # --- To go to production Postgres, comment the block above and use: ---
+  # datasource:
+  #   url: jdbc:postgresql://localhost:5432/quizdb
+  #   username: quiz_user
+  #   password: quiz_pass
+  #   driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+    # IMPORTANT: without this, data.sql runs before Hibernate creates the
+    # schema (ddl-auto) and inserts fail with "table not found".
+    defer-datasource-initialization: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+  sql:
+    init:
+      mode: always
+
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 5MB
+
+server:
+  port: 8080
+
+app:
+  room:
+    code-length: 6
+    inactive-room-cleanup-minutes: 60
+  quiz:
+    default-time-limit-seconds: 20
+    speed-bonus-max-points: 50
+
+logging:
+  level:
+    com.quiz: INFO

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a Quiz</title>
+<link rel="stylesheet" href="assets/common.css">
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="index.html">🎯 Real-Time Quiz</a>
+  <nav><a href="host.html">Host</a><a href="create-quiz.html">Create Quiz</a><a href="history.html">My Results</a></nav>
+</div>
+
+<div class="page">
+  <div class="card">
+    <h1>Join a Quiz</h1>
+    <p class="subtitle">Playing as <b id="playerNameLabel"></b></p>
+
+    <label for="roomCode">Room code</label>
+    <input type="text" id="roomCode" placeholder="e.g. K7QX2P" maxlength="8" style="text-transform:uppercase;">
+
+    <button class="btn" onclick="join()">Join Room</button>
+    <p class="muted" id="joinStatus"></p>
+  </div>
+</div>
+
+<script src="assets/common.js"></script>
+<script>
+const session = QuizApp.requireUser();
+if (session) document.getElementById('playerNameLabel').textContent = session.username;
+
+// Support deep-linking with ?code=XXXXXX (e.g. shared from the host screen)
+const params = new URLSearchParams(window.location.search);
+if (params.get('code')) document.getElementById('roomCode').value = params.get('code').toUpperCase();
+
+async function join() {
+  const code = document.getElementById('roomCode').value.trim().toUpperCase();
+  if (!code) { alert('Enter a room code.'); return; }
+  document.getElementById('joinStatus').textContent = 'Joining...';
+  try {
+    const data = await QuizApp.api(`/api/rooms/${code}/join`, 'POST', {
+      nickname: session.username,
+      userId: Number(session.userId)
+    });
+    QuizApp.setSession({
+      roomCode: data.roomCode,
+      playerId: data.playerId,
+      quizTitle: data.quizTitle,
+      isHost: 'false'
+    });
+    if (data.roomStatus === 'IN_PROGRESS') {
+      window.location.href = 'play.html';
+    } else {
+      window.location.href = 'waiting.html';
+    }
+  } catch (e) {
+    document.getElementById('joinStatus').textContent = 'Error: ' + e.message;
+  }
+}
+</script>
+</body>
+</html>

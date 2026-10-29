@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz in Progress</title>
+<link rel="stylesheet" href="assets/common.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="index.html">🎯 Real-Time Quiz</a>
+  <nav><span class="pill" id="roomPill"></span></nav>
+</div>
+
+<div class="page">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;">
+      <h2>Question <span id="qNum">-</span> / <span id="qTotal">-</span></h2>
+      <div class="timer" id="timer">--</div>
+    </div>
+    <p id="qText" style="font-size:1.15rem;">Get ready! The first question is starting shortly...</p>
+    <div id="options"></div>
+    <p class="feedback" id="feedback"></p>
+    <p class="muted" id="hostHint" style="display:none;">You're hosting — watching live, not answering.</p>
+  </div>
+
+  <div class="card">
+    <h2>🏆 Live Leaderboard</h2>
+    <ul class="leaderboard-list" id="leaderboard"><li class="muted">Scores will appear after the first question.</li></ul>
+  </div>
+</div>
+
+<script src="assets/common.js"></script>
+<script>
+const session = QuizApp.requireUser('index.html');
+if (!session || !session.roomCode) window.location.href = 'index.html';
+
+document.getElementById('roomPill').textContent = `Room ${session.roomCode}`;
+if (session.isHost) document.getElementById('hostHint').style.display = 'block';
+
+let currentQuestionId = null;
+let questionStartMs = null;
+let timerHandle = null;
+
+const client = QuizApp.connectRoom(session.roomCode, session.isHost ? null : session.playerId, {
+  onQuestion: onQuestion,
+  onQuestionClosed: onQuestionClosed,
+  onLeaderboard: renderLeaderboard,
+  onRoomState: evt => {
+    if (evt.event === 'QUIZ_FINISHED') {
+      window.location.href = 'results.html';
+    }
+  },
+  onAnswerResult: result => {
+    const el = document.getElementById('feedback');
+    el.className = 'feedback ' + (result.correct ? 'correct' : 'wrong');
+    el.textContent = result.correct
+      ? `✅ Correct! +${result.pointsAwarded} points — total: ${result.totalScore}`
+      : `❌ Not quite — total score: ${result.totalScore}`;
+  },
+  onError: msg => {
+    document.getElementById('feedback').textContent = msg;
+  }
+});
+
+function onQuestion(q) {
+  currentQuestionId = q.questionId;
+  questionStartMs = q.serverStartEpochMs;
+  document.getElementById('qNum').textContent = q.questionNumber;
+  document.getElementById('qTotal').textContent = q.totalQuestions;
+  document.getElementById('qText').textContent = q.text;
+  document.getElementById('feedback').textContent = '';
+  document.getElementById('feedback').className = 'feedback';
+
+  const optionsDiv = document.getElementById('options');
+  optionsDiv.innerHTML = '';
+  q.options.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'option-btn';
+    btn.textContent = opt;
+    btn.disabled = !!session.isHost;
+    btn.onclick = () => answer(idx);
+    optionsDiv.appendChild(btn);
+  });
+
+  let remaining = q.timeLimitSeconds;
+  document.getElementById('timer').textContent = remaining;
+  clearInterval(timerHandle);
+  timerHandle = setInterval(() => {
+    remaining--;
+    document.getElementById('timer').textContent = Math.max(remaining, 0);
+    if (remaining <= 0) clearInterval(timerHandle);
+  }, 1000);
+}
+
+function answer(selectedOption) {
+  if (session.isHost) return;
+  document.querySelectorAll('.option-btn').forEach(b => b.disabled = true);
+  QuizApp.submitAnswer(client, session.roomCode, {
+    playerId: Number(session.playerId),
+    questionId: currentQuestionId,
+    selectedOption,
+    clientElapsedMs: Date.now() - questionStartMs
+  });
+}
+
+function onQuestionClosed(evt) {
+  clearInterval(timerHandle);
+  document.getElementById('timer').textContent = '0';
+  document.querySelectorAll('.option-btn').forEach((b, idx) => {
+    b.disabled = true;
+    if (idx === evt.correctOption) b.classList.add('correct');
+  });
+}
+
+function renderLeaderboard(board) {
+  const list = document.getElementById('leaderboard');
+  list.innerHTML = board.map(e => `
+    <li>
+      <span>#${e.rank} ${e.nickname} <span class="muted">#${e.playerId}</span>${String(e.playerId) === session.playerId ? ' <span class="pill">you</span>' : ''}</span>
+      <span class="score">${e.score} pts</span>
+    </li>`).join('');
+}
+</script>
+</body>
+</html>

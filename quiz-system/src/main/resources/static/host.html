@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host a Quiz</title>
+<link rel="stylesheet" href="assets/common.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="index.html">🎯 Real-Time Quiz</a>
+  <nav><a href="create-quiz.html">Create Quiz</a><a href="join.html">Join</a><a href="history.html">My Results</a></nav>
+</div>
+
+<div class="page">
+  <div class="card" id="setupCard">
+    <h1>Host a Quiz</h1>
+    <p class="subtitle">Hosting as <b id="hostNameLabel"></b></p>
+    <p class="muted" id="roleWarning" style="display:none;color:var(--danger);">
+      Your account is registered as a Player. Only Host accounts can create rooms — log out and register a Host account to continue.
+    </p>
+
+    <div id="quizPickerBlock">
+      <label for="quizSelect">Choose a quiz</label>
+      <select id="quizSelect" style="width:100%;padding:12px;border-radius:10px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);"></select>
+      <div><button class="btn" id="createRoomBtn" onclick="createRoom()" disabled>Create Room</button></div>
+    </div>
+
+    <div id="noQuizzesBlock" style="display:none;">
+      <p class="muted">You don't have any quizzes yet.</p>
+      <a class="btn" href="create-quiz.html">+ Create Your First Quiz</a>
+    </div>
+
+    <p class="muted" id="setupStatus"></p>
+  </div>
+
+  <div class="card" id="roomCard" style="display:none;">
+    <h2>Room ready</h2>
+    <p class="muted">Share this code with players:</p>
+    <div class="room-code" id="roomCodeDisplay">------</div>
+    <p><span class="pill" id="playerCountPill">0 players joined</span></p>
+
+    <h3>Players in room</h3>
+    <ul class="player-list" id="playerList"><li class="muted">Waiting for players to join...</li></ul>
+
+    <button class="btn" id="startBtn" onclick="startQuiz()" disabled>Start Quiz</button>
+    <p class="muted" id="startHint">Waiting for at least one player...</p>
+  </div>
+
+  <div class="card">
+    <h2>Event Log</h2>
+    <div class="log-box" id="log"></div>
+  </div>
+</div>
+
+<script src="assets/common.js"></script>
+<script>
+const session = QuizApp.requireUser();
+if (session) document.getElementById('hostNameLabel').textContent = session.username;
+if (session && session.role === 'PLAYER') {
+  document.getElementById('roleWarning').style.display = 'block';
+}
+
+let roomCode = null;
+let stompClient = null;
+
+// If we just created a quiz on create-quiz.html, it passes ?quizId= so it's preselected here.
+const params = new URLSearchParams(window.location.search);
+const preselectQuizId = params.get('quizId');
+
+(async function loadQuizzes() {
+  try {
+    const quizzes = await QuizApp.api(`/api/quizzes?userId=${session.userId}`);
+    const sel = document.getElementById('quizSelect');
+    const createBtn = document.getElementById('createRoomBtn');
+
+    if (!quizzes.length) {
+      document.getElementById('quizPickerBlock').style.display = 'none';
+      document.getElementById('noQuizzesBlock').style.display = 'block';
+      return;
+    }
+
+    sel.innerHTML = quizzes.map(q => {
+      const visibility = q.publicQuiz ? '🌐 Public' : (q.ownerUsername ? `🔒 ${q.ownerUsername}` : '🌐 Public');
+      return `<option value="${q.id}">${q.title} (${q.questionCount} question${q.questionCount === 1 ? '' : 's'}) — ${visibility}</option>`;
+    }).join('');
+    if (preselectQuizId) sel.value = preselectQuizId;
+    createBtn.disabled = session.role === 'PLAYER';
+  } catch (e) {
+    document.getElementById('setupStatus').textContent = 'Could not load quizzes: ' + e.message;
+  }
+})();
+
+async function createRoom() {
+  const quizId = document.getElementById('quizSelect').value;
+  if (!quizId) { document.getElementById('setupStatus').textContent = 'Please choose a quiz first.'; return; }
+  try {
+    const data = await QuizApp.api('/api/rooms', 'POST', { quizId: Number(quizId), hostName: session.username, hostUserId: Number(session.userId) });
+    roomCode = data.roomCode;
+    QuizApp.setSession({ roomCode, quizTitle: data.quizTitle, isHost: 'true', playerId: null });
+    document.getElementById('roomCodeDisplay').textContent = roomCode;
+    document.getElementById('setupCard').style.display = 'none';
+    document.getElementById('roomCard').style.display = 'block';
+    QuizApp.logTo('log', `Room ${roomCode} created for "${data.quizTitle}"`);
+    connectAsHost();
+  } catch (e) {
+    document.getElementById('setupStatus').textContent = 'Error: ' + e.message;
+  }
+}
+
+function connectAsHost() {
+  stompClient = QuizApp.connectRoom(roomCode, null, {
+    onConnected: () => QuizApp.logTo('log', 'Connected — watching room live'),
+    onRoomState: evt => {
+      QuizApp.logTo('log', `[${evt.event}] ${evt.message}`);
+      if (evt.event === 'PLAYER_JOINED' && Array.isArray(evt.payload)) {
+        renderPlayers(evt.payload);
+      }
+      if (evt.event === 'QUIZ_STARTED') {
+        window.location.href = 'play.html';
+      }
+    },
+    onError: msg => QuizApp.logTo('log', 'Error: ' + msg)
+  });
+}
+
+function renderPlayers(players) {
+  const list = document.getElementById('playerList');
+  document.getElementById('playerCountPill').textContent = `${players.length} player${players.length === 1 ? '' : 's'} joined`;
+  list.innerHTML = players.length
+    ? players.map(p => `<li>${p.nickname} <span class="muted">#${p.playerId}</span></li>`).join('')
+    : '<li class="muted">Waiting for players to join...</li>';
+  document.getElementById('startBtn').disabled = players.length === 0;
+  document.getElementById('startHint').textContent = players.length === 0
+    ? 'Waiting for at least one player...' : 'Ready when you are.';
+}
+
+async function startQuiz() {
+  document.getElementById('startBtn').disabled = true;
+  try {
+    await QuizApp.api(`/api/rooms/${roomCode}/start`, 'POST');
+    QuizApp.logTo('log', 'Start requested — moving to live view...');
+    window.location.href = 'play.html';
+  } catch (e) {
+    QuizApp.logTo('log', 'Error starting quiz: ' + e.message);
+    document.getElementById('startBtn').disabled = false;
+  }
+}
+</script>
+</body>
+</html>

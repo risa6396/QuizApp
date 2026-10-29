@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real-Time Quiz — Log In</title>
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  .tabs { display:flex; gap:8px; margin-bottom: 18px; }
+  .tab-btn {
+    flex:1; padding:12px; border-radius:10px; border:1.5px solid var(--border);
+    background: var(--bg-soft); color: var(--text-muted); font-weight:600; cursor:pointer;
+  }
+  .tab-btn.active { background: var(--accent-soft); color: var(--accent-dark); border-color: var(--accent); }
+  .role-choice { display:flex; gap:10px; margin-top: 8px; }
+  .role-option {
+    flex:1; text-align:center; padding: 14px 10px; border-radius:10px; border:1.5px solid var(--border);
+    background: var(--bg-soft); cursor:pointer; font-weight:600; color: var(--text-muted);
+  }
+  .role-option.selected { background: var(--accent-soft); color: var(--accent-dark); border-color: var(--accent); }
+  input[type="password"] {
+    width: 100%; padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 1rem;
+  }
+  input[type="password"]:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="index.html">🎯 Real-Time Quiz</a>
+  <nav id="loggedInNav" style="display:none;">
+    <a href="host.html">Host</a>
+    <a href="create-quiz.html">Create Quiz</a>
+    <a href="join.html">Join</a>
+    <a href="history.html">My Results</a>
+    <a href="#" onclick="QuizApp.logout(); return false;">Logout</a>
+  </nav>
+</div>
+
+<div class="page">
+
+  <div class="card" id="loggedInCard" style="display:none;">
+    <h1>Welcome back, <span id="welcomeName"></span> 👋</h1>
+    <p class="subtitle">You're logged in as <b id="welcomeRole"></b>.</p>
+    <a class="btn" id="continueBtn" href="#">Continue</a>
+    <a class="btn secondary" href="#" onclick="QuizApp.logout(); return false;">Log out and switch accounts</a>
+  </div>
+
+  <div class="card" id="authCard">
+    <h1>🎯 Real-Time Quiz</h1>
+    <p class="subtitle">Log in or create an account to host or join a quiz.</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabLoginBtn" onclick="showTab('login')">Log In</button>
+      <button class="tab-btn" id="tabRegisterBtn" onclick="showTab('register')">Register</button>
+    </div>
+
+    <!-- ===================== LOGIN ===================== -->
+    <div id="loginTab">
+      <label for="loginUsername">Username</label>
+      <input type="text" id="loginUsername" placeholder="e.g. radhika">
+      <label for="loginPassword">Password</label>
+      <input type="password" id="loginPassword" placeholder="••••••••">
+      <button class="btn" onclick="login()">Log In</button>
+      <p class="muted" id="loginStatus"></p>
+    </div>
+
+    <!-- ===================== REGISTER ===================== -->
+    <div id="registerTab" style="display:none;">
+      <label for="registerUsername">Choose a username</label>
+      <input type="text" id="registerUsername" placeholder="Must be unique">
+      <label for="registerPassword">Choose a password</label>
+      <input type="password" id="registerPassword" placeholder="At least 4 characters">
+
+      <label>I'll mainly be...</label>
+      <div class="role-choice">
+        <div class="role-option selected" id="roleHostOption" onclick="selectRole('HOST')">🧑‍🏫 Host<br><span class="muted" style="font-weight:400;">creates &amp; runs quizzes</span></div>
+        <div class="role-option" id="rolePlayerOption" onclick="selectRole('PLAYER')">🙋 Player<br><span class="muted" style="font-weight:400;">joins &amp; plays quizzes</span></div>
+      </div>
+
+      <button class="btn" onclick="register()">Create Account</button>
+      <p class="muted" id="registerStatus"></p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>How it works</h2>
+    <ol class="muted" style="line-height:1.7">
+      <li><b>Host</b> picks a quiz and creates a room — gets a short room code.</li>
+      <li><b>Players</b> join with that code from any device.</li>
+      <li>Host starts the quiz — everyone answers the same question at once against a live timer.</li>
+      <li>Scores and leaderboard update instantly after every question.</li>
+    </ol>
+  </div>
+</div>
+
+<script src="assets/common.js"></script>
+<script>
+let selectedRole = 'HOST';
+
+// If already logged in, show a "continue" card instead of the login form.
+const existing = QuizApp.getSession();
+if (existing.userId) {
+  document.getElementById('authCard').style.display = 'none';
+  document.getElementById('loggedInCard').style.display = 'block';
+  document.getElementById('loggedInNav').style.display = 'block';
+  document.getElementById('welcomeName').textContent = existing.username;
+  document.getElementById('welcomeRole').textContent = existing.role;
+  document.getElementById('continueBtn').href = QuizApp.landingPageFor(existing.role);
+}
+
+function showTab(which) {
+  document.getElementById('loginTab').style.display = which === 'login' ? 'block' : 'none';
+  document.getElementById('registerTab').style.display = which === 'register' ? 'block' : 'none';
+  document.getElementById('tabLoginBtn').classList.toggle('active', which === 'login');
+  document.getElementById('tabRegisterBtn').classList.toggle('active', which === 'register');
+}
+
+function selectRole(role) {
+  selectedRole = role;
+  document.getElementById('roleHostOption').classList.toggle('selected', role === 'HOST');
+  document.getElementById('rolePlayerOption').classList.toggle('selected', role === 'PLAYER');
+}
+
+async function login() {
+  const username = document.getElementById('loginUsername').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  if (!username || !password) { document.getElementById('loginStatus').textContent = 'Enter both username and password.'; return; }
+  document.getElementById('loginStatus').textContent = 'Logging in...';
+  try {
+    const user = await QuizApp.api('/api/auth/login', 'POST', { username, password });
+    onAuthSuccess(user);
+  } catch (e) {
+    document.getElementById('loginStatus').textContent = 'Error: ' + e.message;
+  }
+}
+
+async function register() {
+  const username = document.getElementById('registerUsername').value.trim();
+  const password = document.getElementById('registerPassword').value;
+  if (!username || !password) { document.getElementById('registerStatus').textContent = 'Enter both username and password.'; return; }
+  document.getElementById('registerStatus').textContent = 'Creating account...';
+  try {
+    const user = await QuizApp.api('/api/auth/register', 'POST', { username, password, role: selectedRole });
+    onAuthSuccess(user);
+  } catch (e) {
+    document.getElementById('registerStatus').textContent = 'Error: ' + e.message;
+  }
+}
+
+function onAuthSuccess(user) {
+  QuizApp.setSession({ userId: user.id, username: user.username, role: user.role });
+  window.location.href = QuizApp.landingPageFor(user.role);
+}
+</script>
+</body>
+</html>

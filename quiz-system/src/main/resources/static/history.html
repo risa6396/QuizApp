@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Results</title>
+<link rel="stylesheet" href="assets/common.css">
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="index.html">🎯 Real-Time Quiz</a>
+  <nav><a href="host.html">Host</a><a href="create-quiz.html">Create Quiz</a><a href="join.html">Join</a></nav>
+</div>
+
+<div class="page">
+  <div class="card">
+    <h1>Quizzes I've Hosted</h1>
+    <p class="subtitle">Rooms you've created as <b id="userLabelHost"></b>, with a link to each room's results.</p>
+
+    <table class="results-table" id="hostedTable" style="display:none;">
+      <thead>
+        <tr><th>Quiz</th><th>Room</th><th>Players</th><th>Status</th><th>Created</th><th></th></tr>
+      </thead>
+      <tbody id="hostedBody"></tbody>
+    </table>
+    <p class="empty-state" id="hostedEmptyState" style="display:none;">You haven't hosted a quiz yet.</p>
+    <p class="muted" id="hostedLoadStatus">Loading...</p>
+  </div>
+
+  <div class="card">
+    <h1>My Play History</h1>
+    <p class="subtitle">Every quiz you've played as <b id="userLabelPlayed"></b>, pulled straight from the database.</p>
+
+    <table class="results-table" id="resultsTable" style="display:none;">
+      <thead>
+        <tr><th>Quiz</th><th>Room</th><th>Score</th><th>Rank</th><th>Status</th><th>Played</th></tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+    <p class="empty-state" id="emptyState" style="display:none;">No quiz results yet — go join one!</p>
+    <p class="muted" id="loadStatus">Loading...</p>
+  </div>
+</div>
+
+<script src="assets/common.js"></script>
+<script>
+const session = QuizApp.requireUser();
+if (session) {
+  document.getElementById('userLabelHost').textContent = session.username;
+  document.getElementById('userLabelPlayed').textContent = session.username;
+}
+
+(async function loadHosted() {
+  try {
+    const rooms = await QuizApp.api(`/api/users/${session.userId}/hosted-rooms`);
+    document.getElementById('hostedLoadStatus').style.display = 'none';
+    if (!rooms.length) {
+      document.getElementById('hostedEmptyState').style.display = 'block';
+      return;
+    }
+    document.getElementById('hostedTable').style.display = 'table';
+    document.getElementById('hostedBody').innerHTML = rooms.map(r => `
+      <tr>
+        <td>${r.quizTitle}</td>
+        <td>${r.roomCode}</td>
+        <td>${r.playerCount}</td>
+        <td>${r.status}</td>
+        <td>${new Date(r.createdAt).toLocaleString()}</td>
+        <td><a class="btn secondary" style="margin:0;padding:6px 12px;font-size:0.85rem;" href="results.html?code=${r.roomCode}">View Results</a></td>
+      </tr>`).join('');
+  } catch (e) {
+    document.getElementById('hostedLoadStatus').textContent = 'Error loading hosted rooms: ' + e.message;
+  }
+})();
+
+(async function loadPlayed() {
+  try {
+    const results = await QuizApp.api(`/api/users/${session.userId}/results`);
+    document.getElementById('loadStatus').style.display = 'none';
+    if (!results.length) {
+      document.getElementById('emptyState').style.display = 'block';
+      return;
+    }
+    document.getElementById('resultsTable').style.display = 'table';
+    document.getElementById('resultsBody').innerHTML = results.map(r => `
+      <tr>
+        <td>${r.quizTitle}</td>
+        <td>${r.roomCode}</td>
+        <td>${r.score} pts</td>
+        <td>#${r.rank} of ${r.totalPlayers}</td>
+        <td>${r.roomStatus}</td>
+        <td>${new Date(r.playedAt).toLocaleString()}</td>
+      </tr>`).join('');
+  } catch (e) {
+    document.getElementById('loadStatus').textContent = 'Error loading results: ' + e.message;
+  }
+})();
+</script>
+</body>
+</html>
